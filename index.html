@@ -255,6 +255,30 @@ body.dragging,body.dragging *{cursor:grabbing!important}
 .mwrap:hover .pen,.mwrap .pen:focus-visible{opacity:1}
 @media (hover:none){.mwrap .pen{opacity:1}}
 .title-row{display:flex;align-items:center;gap:4px}
+
+/* 검색 */
+.search-btn{margin-left:auto;display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 10px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--faint);font-size:12.5px;min-width:200px}
+.search-btn:hover{border-color:var(--faint);color:var(--muted)}
+.search-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.search-btn kbd{margin-left:auto;font:11px 'DM Sans',sans-serif;color:var(--faint);border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+.sbox{max-width:640px;align-self:flex-start;margin-top:10vh;padding:0;overflow:hidden;display:flex;flex-direction:column;max-height:76vh}
+.s-head{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.s-head svg{width:18px;height:18px;fill:none;stroke:var(--faint);stroke-width:1.8;stroke-linecap:round;flex:none}
+.s-head input{flex:1;min-width:0;border:none;outline:none;background:none;font-size:16px;padding:4px 0}
+.s-head input::placeholder{color:var(--faint)}
+.s-close{border:none;background:var(--pk-soft);color:var(--pk-strong);border-radius:999px;height:30px;padding:0 12px;font-size:12px;font-weight:600;flex:none}
+.s-body{overflow-y:auto;padding:8px}
+.s-cap{font-family:'DM Sans',sans-serif;font-size:10px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);padding:10px 10px 6px}
+.s-item{display:flex;align-items:center;gap:12px;width:100%;border:none;background:none;text-align:left;padding:9px 10px;border-radius:12px;min-width:0}
+.s-item:hover,.s-item.on{background:#FAF6EF}
+.s-item .tx{min-width:0;flex:1}
+.s-item .t{font-weight:600;font-size:13.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-item .s{font-size:12px;color:var(--muted);display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.s-item .m{font-size:11px;color:var(--faint);flex:none}
+.s-item mark{background:var(--pk);color:var(--pk-ink);border-radius:3px;padding:0 1px}
+.s-empty{padding:28px 12px;text-align:center;color:var(--faint);font-size:13px}
+@media (max-width:900px){.search-btn{min-width:0;width:36px;padding:0;justify-content:center}.search-btn span,.search-btn kbd{display:none}}
+@media (max-width:640px){.sbox{margin-top:0;align-self:stretch;max-height:100dvh;height:100dvh;border-radius:0}}
 </style>
 </head>
 <body>
@@ -279,6 +303,7 @@ body.dragging,body.dragging *{cursor:grabbing!important}
       <button type="button" class="icon-btn menu-btn" id="menu" aria-label="메뉴 열기"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
       <button type="button" class="logo" data-go="home" aria-label="홈"><b>Konggomul<i></i></b><span>Archive</span></button>
       <div class="crumb" id="crumb"></div>
+      <button type="button" class="search-btn" id="open-search" aria-label="검색 (단축키 /)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>검색</span><kbd>/</kbd></button>
     </header>
 
     <main class="content">
@@ -364,6 +389,14 @@ body.dragging,body.dragging *{cursor:grabbing!important}
     <h2 id="ask-t">삭제할까요?</h2>
     <p id="ask-b">모두에게서 사라지고 되돌릴 수 없어요.</p>
     <div class="row"><button class="btn" id="ask-no">취소</button><button class="btn btn-ink" id="ask-yes">삭제</button></div>
+  </div>
+</div>
+<div class="modal" id="sm" hidden>
+  <div class="modal-box sbox" role="dialog" aria-modal="true" aria-label="검색">
+    <div class="s-head"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <label class="sr" for="sq">검색어</label><input id="sq" type="search" placeholder="이름, 부제, 프롬프트, 의상, 태그, 메뉴 찾기" autocomplete="off" enterkeyhint="search">
+      <button class="s-close" id="s-close">닫기</button></div>
+    <div class="s-body" id="s-res" role="listbox" aria-label="검색 결과"></div>
   </div>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
@@ -568,6 +601,55 @@ async function commitOrder(ids){
   catch (e) { saveErr(e); }
 }
 
+/* 검색: 이름 · 부제 · 프롬프트 · 항목 내용 · 태그 · 메뉴 이름 */
+let sSel = 0, sHits = [];
+function openSearch(){ closeSide(); $('sm').hidden = false; $('sq').value = ''; runSearch(); setTimeout(() => $('sq').focus(), 30); }
+function closeSearch(){ $('sm').hidden = true; }
+function mark(text, q){ const t = String(text || ''), i = t.toLowerCase().indexOf(q); if (i < 0) return esc(t);
+  return esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length)); }
+function snippet(text, q){ const t = String(text || '').replace(/\s+/g, ' '), i = t.toLowerCase().indexOf(q); if (i < 0) return '';
+  const a = Math.max(0, i - 24), b = Math.min(t.length, i + q.length + 50);
+  return (a > 0 ? '…' : '') + mark(t.slice(a, b), q) + (b < t.length ? '…' : ''); }
+function runSearch(){
+  const q = $('sq').value.trim().toLowerCase(); sSel = 0; sHits = [];
+  if (!q) { $('s-res').innerHTML = `<div class="s-empty">${items.length ? `페르소나 ${items.length}명 · 메뉴 ${menus.length}개에서 찾아요` : '아직 페르소나가 없어요'}</div>`; return; }
+  const ms = menuList().filter(m => m.name.toLowerCase().includes(q));
+  const ps = [];
+  items.forEach(p => {
+    const name = String(p.name || ''), sub = String(p.summary || ''), tg = tagsOf(p);
+    let score = 0, line = '';
+    if (name.toLowerCase().includes(q)) score = name.toLowerCase().startsWith(q) ? 100 : 80;
+    if (sub.toLowerCase().includes(q)) { score = Math.max(score, 60); line = line || mark(sub, q); }
+    const tagHit = tg.find(t => t.toLowerCase().includes(q));
+    if (tagHit) { score = Math.max(score, 50); line = line || tg.map(t => '#' + mark(t, q)).join(' '); }
+    if (String(p.prompt || '').toLowerCase().includes(q)) { score = Math.max(score, 30); line = line || '프롬프트 · ' + snippet(p.prompt, q); }
+    partsOf(p).forEach(x => { if (!line && x.text.toLowerCase().includes(q)) { score = Math.max(score, 20); line = esc(x.name || '항목') + ' · ' + snippet(x.text, q); }
+      else if (x.text.toLowerCase().includes(q)) score = Math.max(score, 20); });
+    if (score) ps.push({ p, score, line: line || esc(sub || tg.map(t => '#' + t).join(' ')) });
+  });
+  ps.sort((a, b) => b.score - a.score || (b.p.createdAt || 0) - (a.p.createdAt || 0));
+  const top = ps.slice(0, 40);
+  sHits = [...ms.map(m => ({ type: 'menu', id: m.id })), ...top.map(h => ({ type: 'p', id: h.p.id }))];
+  if (!sHits.length) { $('s-res').innerHTML = `<div class="s-empty">‘${esc($('sq').value.trim())}’에 맞는 결과가 없어요</div>`; return; }
+  let i = 0;
+  $('s-res').innerHTML =
+    (ms.length ? `<div class="s-cap">메뉴</div>` + ms.map(m => `<button class="s-item" role="option" data-si="${i++}" data-smenu="${esc(m.id)}"><span class="thumb">${esc(ini(m.name))}</span><span class="tx"><span class="t">${mark(m.name, q)}</span><span class="s">페르소나 ${m.n}명</span></span></button>`).join('') : '') +
+    (top.length ? `<div class="s-cap">페르소나 ${ps.length > 40 ? '40+' : ps.length}</div>` + top.map(h => `<button class="s-item" role="option" data-si="${i++}" data-sp="${esc(h.p.id)}">${thumb(h.p)}<span class="tx"><span class="t">${mark(h.p.name || '이름 없음', q)}</span><span class="s">${h.line}</span></span><span class="m">${esc(menuName(menuOf(h.p)))}</span></button>`).join('') : '');
+  hiSel();
+}
+function hiSel(){ document.querySelectorAll('#s-res .s-item').forEach(b => { const on = +b.dataset.si === sSel; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); if (on && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); }); }
+function pickHit(h){ if (!h) return; closeSearch(); if (h.type === 'menu') go('menu', h.id); else { const p = byId(h.id); if (p) openEdit(p); } }
+$('sq').addEventListener('input', runSearch);
+$('sq').addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (!sHits.length) return; sSel = (sSel + (e.key === 'ArrowDown' ? 1 : -1) + sHits.length) % sHits.length; hiSel(); }
+  else if (e.key === 'Enter') { e.preventDefault(); pickHit(sHits[sSel]); }
+});
+document.addEventListener('keydown', e => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || '')) || e.target.isContentEditable;
+  const anyModal = !$('m').hidden || !$('mm').hidden || !$('ask').hidden;
+  if (((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k')) && !anyModal && $('sm').hidden) { e.preventDefault(); openSearch(); }
+});
+
 /* 태그로 모아보기: 모든 메뉴에서 찾기 */
 function tagView(t){
   const hits = items.filter(p => tagsOf(p).includes(t));
@@ -656,9 +738,14 @@ function ask(title){ return new Promise(res => { $('ask-t').textContent = title;
 document.addEventListener('click', async e => {
   if (e.target === $('m')) return closeModal();
   if (e.target === $('mm')) { $('mm').hidden = true; return; }
+  if (e.target === $('sm')) return closeSearch();
   if (e.target === $('scrim')) return closeSide();
   const t = e.target.closest('button'); if (!t) return;
   if (t.id === 'menu') return openSide();
+  if (t.id === 'open-search') return openSearch();
+  if (t.id === 's-close') return closeSearch();
+  if (t.dataset.smenu) return pickHit({ type: 'menu', id: t.dataset.smenu });
+  if (t.dataset.sp) return pickHit({ type: 'p', id: t.dataset.sp });
   if (t.dataset.go) return go(t.dataset.go);
   if (t.dataset.menu) { reordering = false; return go('menu', t.dataset.menu); }
   if (t.hasAttribute('data-new')) return openEdit(null);
@@ -693,7 +780,7 @@ document.addEventListener('change', async e => {
   editImg = d; const im = $('f-prev'); im.src = d; im.hidden = false; $('f-noimg').hidden = false;
 });
 document.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'f') save(e.target); if (e.target.id === 'mm-f') saveMenu(); });
-document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('ask').hidden) return; if (!$('mm').hidden) $('mm').hidden = true; else if (!$('m').hidden) closeModal(); else closeSide(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('ask').hidden) return; if (!$('sm').hidden) return closeSearch(); if (!$('mm').hidden) $('mm').hidden = true; else if (!$('m').hidden) closeModal(); else closeSide(); });
 $('sort').addEventListener('change', render);
 document.addEventListener('input', e => { if (e.target.matches && e.target.matches('textarea.auto')) grow(e.target); });
 
